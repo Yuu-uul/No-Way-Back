@@ -1,0 +1,212 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <title>踩过的格子会塌 - 原型</title>
+    <style>
+        body {
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            background-color: #1e1e1e;
+            color: #ffffff;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            margin-top: 30px;
+        }
+        h2 { margin-bottom: 5px; }
+        #info { margin-bottom: 15px; color: #aaaaaa; }
+        #game-container {
+            display: grid;
+            gap: 2px;
+            background-color: #333;
+            padding: 5px;
+            border-radius: 5px;
+        }
+        .cell {
+            width: 40px;
+            height: 40px;
+            background-color: #4CAF50; /* 空地 */
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            font-size: 24px;
+            user-select: none;
+            border-radius: 3px;
+        }
+        .wall { background-color: #222; }
+        .collapsed { background-color: #555; color: #888; } /* 塌陷的格子 */
+        .key { background-color: #FFC107; } /* 关键点 */
+        .start { background-color: #2196F3; }
+        .end { background-color: #9C27B0; }
+        button {
+            margin-top: 20px;
+            padding: 10px 20px;
+            font-size: 16px;
+            cursor: pointer;
+            background-color: #4CAF50;
+            color: white;
+            border: none;
+            border-radius: 4px;
+        }
+        button:hover { background-color: #45a049; }
+    </style>
+</head>
+<body>
+
+    <h2>踩过的格子会塌</h2>
+    <div id="info">使用 <b>方向键</b> 或 <b>WASD</b> 移动 | 收集所有 ⭐ 后到达 🚩</div>
+    <div id="game-container"></div>
+    <button onclick="generateLevel()">生成新关卡</button>
+
+    <script>
+        // --- 游戏配置 ---
+        const ROWS = 8;
+        const COLS = 8;
+        const WALL_DENSITY = 0.2; // 墙壁密度
+        const KEY_COUNT = 3;      // 关键点数量
+
+        // 格子类型常量
+        const EMPTY = 0, WALL = 1, KEY = 2, COLLAPSED = 3, START = 4, END = 5;
+
+        let grid = [];
+        let playerPos = { x: 0, y: 0 };
+        let keysCollected = 0;
+        let totalKeys = 0;
+        let gameOver = false;
+
+        const container = document.getElementById('game-container');
+
+        // --- 初始化与生成关卡 ---
+        function generateLevel() {
+            gameOver = false;
+            keysCollected = 0;
+            totalKeys = KEY_COUNT;
+            
+            // 1. 初始化全空地
+            grid = Array.from({ length: ROWS }, () => Array(COLS).fill(EMPTY));
+
+            // 2. 随机放置墙壁
+            for (let y = 0; y < ROWS; y++) {
+                for (let x = 0; x < COLS; x++) {
+                    if (Math.random() < WALL_DENSITY) grid[y][x] = WALL;
+                }
+            }
+
+            // 3. 随机放置起点、终点和关键点
+            let placed = 0;
+            while (placed < KEY_COUNT + 2) {
+                let rx = Math.floor(Math.random() * COLS);
+                let ry = Math.floor(Math.random() * ROWS);
+                
+                if (grid[ry][rx] === EMPTY) {
+                    if (placed === 0) {
+                        grid[ry][rx] = START;
+                        playerPos = { x: rx, y: ry };
+                    } else if (placed === 1) {
+                        grid[ry][rx] = END;
+                    } else {
+                        grid[ry][rx] = KEY;
+                    }
+                    placed++;
+                }
+            }
+
+            // 注意：这里没有做 BFS 可解性检测，所以随机生成的关卡有可能一开局就是死局。
+            // 在实际项目中，你需要加入 DFS/BFS 算法判断是否可解，不可解则重新生成。
+            
+            drawGrid();
+        }
+
+        // --- 渲染画面 ---
+        function drawGrid() {
+            container.style.gridTemplateColumns = `repeat(${COLS}, 40px)`;
+            container.innerHTML = '';
+
+            for (let y = 0; y < ROWS; y++) {
+                for (let x = 0; x < COLS; x++) {
+                    const cell = document.createElement('div');
+                    cell.classList.add('cell');
+                    
+                    const type = grid[y][x];
+                    if (type === WALL) cell.classList.add('wall');
+                    else if (type === COLLAPSED) { cell.classList.add('collapsed'); cell.innerText = '💥'; }
+                    else if (type === KEY) cell.classList.add('key');
+                    else if (type === START) cell.classList.add('start');
+                    else if (type === END) cell.classList.add('end');
+
+                    // 画玩家
+                    if (playerPos.x === x && playerPos.y === y) {
+                        cell.innerText = '🏃';
+                    } else if (type === KEY) {
+                        cell.innerText = '⭐';
+                    } else if (type === END) {
+                        cell.innerText = '🚩';
+                    }
+
+                    container.appendChild(cell);
+                }
+            }
+        }
+
+        // --- 玩家移动逻辑 ---
+        function movePlayer(dx, dy) {
+            if (gameOver) return;
+
+            const nx = playerPos.x + dx;
+            const ny = playerPos.y + dy;
+
+            // 边界检查
+            if (nx < 0 || nx >= COLS || ny < 0 || ny >= ROWS) return;
+            
+            const targetCell = grid[ny][nx];
+            
+            // 不能走墙壁和已经塌陷的格子
+            if (targetCell === WALL || targetCell === COLLAPSED) return;
+
+            // 核心机制：踩过的格子会塌（起点踩了也会塌）
+            // 先把当前格子变成塌陷
+            if (grid[playerPos.y][playerPos.x] !== END) {
+                grid[playerPos.y][playerPos.x] = COLLAPSED;
+            }
+
+            // 更新玩家位置
+            playerPos = { x: nx, y: ny };
+
+            // 检查是否吃到关键点
+            if (targetCell === KEY) {
+                keysCollected++;
+                console.log(`收集到关键点！(${keysCollected}/${totalKeys})`);
+            }
+
+            // 检查是否到达终点
+            if (targetCell === END) {
+                if (keysCollected === totalKeys) {
+                    alert("🎉 恭喜通关！");
+                    gameOver = true;
+                } else {
+                    alert(`❌ 还没收集完关键点！(还差 ${totalKeys - keysCollected} 个)`);
+                    // 到达终点但没收集完，终点也算被踩过了，直接塌陷，游戏基本宣告失败
+                    grid[ny][nx] = COLLAPSED; 
+                    gameOver = true;
+                }
+            }
+
+            drawGrid();
+        }
+
+        // --- 键盘监听 ---
+        document.addEventListener('keydown', (e) => {
+            switch(e.key) {
+                case 'ArrowUp': case 'w': case 'W': movePlayer(0, -1); break;
+                case 'ArrowDown': case 's': case 'S': movePlayer(0, 1); break;
+                case 'ArrowLeft': case 'a': case 'A': movePlayer(-1, 0); break;
+                case 'ArrowRight': case 'd': case 'D': movePlayer(1, 0); break;
+            }
+        });
+
+        // 启动游戏
+        generateLevel();
+
+    </script>
+</body>
+</html>
