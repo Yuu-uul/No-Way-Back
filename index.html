@@ -2,7 +2,7 @@
 <html lang="zh-CN">
 <head>
     <meta charset="UTF-8">
-    <title>踩过的格子会塌 - 原型</title>
+    <title>踩过的格子会塌 - 智能生成版</title>
     <style>
         body {
             font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
@@ -25,7 +25,7 @@
         .cell {
             width: 40px;
             height: 40px;
-            background-color: #4CAF50; /* 空地 */
+            background-color: #4CAF50;
             display: flex;
             justify-content: center;
             align-items: center;
@@ -34,8 +34,8 @@
             border-radius: 3px;
         }
         .wall { background-color: #222; }
-        .collapsed { background-color: #555; color: #888; } /* 塌陷的格子 */
-        .key { background-color: #FFC107; } /* 关键点 */
+        .collapsed { background-color: #555; color: #888; }
+        .key { background-color: #FFC107; }
         .start { background-color: #2196F3; }
         .end { background-color: #9C27B0; }
         button {
@@ -53,68 +53,125 @@
 </head>
 <body>
 
-    <h2>踩过的格子会塌</h2>
+    <h2>踩过的格子会塌 (智能版)</h2>
     <div id="info">使用 <b>方向键</b> 或 <b>WASD</b> 移动 | 收集所有 ⭐ 后到达 🚩</div>
     <div id="game-container"></div>
     <button onclick="generateLevel()">生成新关卡</button>
 
     <script>
-        // --- 游戏配置 ---
         const ROWS = 8;
         const COLS = 8;
-        const WALL_DENSITY = 0.2; // 墙壁密度
-        const KEY_COUNT = 3;      // 关键点数量
+        const WALL_DENSITY = 0.15; // 稍微降低墙壁密度
+        const KEY_COUNT = 3;
 
-        // 格子类型常量
         const EMPTY = 0, WALL = 1, KEY = 2, COLLAPSED = 3, START = 4, END = 5;
 
         let grid = [];
         let playerPos = { x: 0, y: 0 };
         let keysCollected = 0;
-        let totalKeys = 0;
+        let totalKeys = KEY_COUNT;
         let gameOver = false;
 
         const container = document.getElementById('game-container');
 
-        // --- 初始化与生成关卡 ---
+        // --- 核心：带可解性判定的关卡生成器 ---
         function generateLevel() {
+            let attempts = 0;
+            let isSolvable = false;
+
+            // 循环生成，直到生成一个能通关的地图
+            while (!isSolvable && attempts < 1000) {
+                attempts++;
+                
+                // 1. 初始化全空地
+                grid = Array.from({ length: ROWS }, () => Array(COLS).fill(EMPTY));
+
+                // 2. 随机放置墙壁
+                for (let y = 0; y < ROWS; y++) {
+                    for (let x = 0; x < COLS; x++) {
+                        if (Math.random() < WALL_DENSITY) grid[y][x] = WALL;
+                    }
+                }
+
+                // 3. 随机放置起点、终点和关键点
+                let placed = 0;
+                let start = null, end = null;
+                while (placed < KEY_COUNT + 2) {
+                    let rx = Math.floor(Math.random() * COLS);
+                    let ry = Math.floor(Math.random() * ROWS);
+                    
+                    if (grid[ry][rx] === EMPTY) {
+                        if (placed === 0) {
+                            grid[ry][rx] = START;
+                            start = { x: rx, y: ry };
+                            playerPos = { x: rx, y: ry };
+                        } else if (placed === 1) {
+                            grid[ry][rx] = END;
+                            end = { x: rx, y: ry };
+                        } else {
+                            grid[ry][rx] = KEY;
+                        }
+                        placed++;
+                    }
+                }
+
+                // 4. 用 DFS 检查这个地图是否可解
+                if (checkSolvable(start, end)) {
+                    isSolvable = true;
+                    console.log(`成功生成可解关卡！尝试次数：${attempts}`);
+                }
+            }
+
+            if (!isSolvable) {
+                alert("生成太多次失败了，请刷新页面重试！");
+            }
+
+            // 重置游戏状态
             gameOver = false;
             keysCollected = 0;
-            totalKeys = KEY_COUNT;
-            
-            // 1. 初始化全空地
-            grid = Array.from({ length: ROWS }, () => Array(COLS).fill(EMPTY));
-
-            // 2. 随机放置墙壁
-            for (let y = 0; y < ROWS; y++) {
-                for (let x = 0; x < COLS; x++) {
-                    if (Math.random() < WALL_DENSITY) grid[y][x] = WALL;
-                }
-            }
-
-            // 3. 随机放置起点、终点和关键点
-            let placed = 0;
-            while (placed < KEY_COUNT + 2) {
-                let rx = Math.floor(Math.random() * COLS);
-                let ry = Math.floor(Math.random() * ROWS);
-                
-                if (grid[ry][rx] === EMPTY) {
-                    if (placed === 0) {
-                        grid[ry][rx] = START;
-                        playerPos = { x: rx, y: ry };
-                    } else if (placed === 1) {
-                        grid[ry][rx] = END;
-                    } else {
-                        grid[ry][rx] = KEY;
-                    }
-                    placed++;
-                }
-            }
-
-            // 注意：这里没有做 BFS 可解性检测，所以随机生成的关卡有可能一开局就是死局。
-            // 在实际项目中，你需要加入 DFS/BFS 算法判断是否可解，不可解则重新生成。
-            
             drawGrid();
+        }
+
+        // --- DFS 可解性判定算法 ---
+        function checkSolvable(start, end) {
+            // visited 记录走过的格子
+            let visited = Array.from({ length: ROWS }, () => Array(COLS).fill(false));
+            
+            function dfs(x, y, currentKeys) {
+                // 到达终点
+                if (x === end.x && y === end.y) {
+                    return currentKeys === KEY_COUNT; // 必须收集完所有星星
+                }
+
+                const dirs = [[0, 1], [0, -1], [1, 0], [-1, 0]];
+                for (let [dx, dy] of dirs) {
+                    let nx = x + dx;
+                    let ny = y + dy;
+
+                    // 边界检查
+                    if (nx < 0 || nx >= COLS || ny < 0 || ny >= ROWS) continue;
+                    // 不能走墙、不能走已访问的格子
+                    if (grid[ny][nx] === WALL || visited[ny][nx]) continue;
+
+                    // 标记为已访问
+                    visited[ny][nx] = true;
+                    
+                    // 如果踩到星星，星星数量+1
+                    let newKeys = currentKeys;
+                    if (grid[ny][nx] === KEY) newKeys++;
+
+                    // 递归往下走
+                    if (dfs(nx, ny, newKeys)) return true;
+
+                    // 回溯（撤销访问标记）
+                    visited[ny][nx] = false;
+                }
+                return false;
+            }
+
+            // 从起点开始搜索
+            visited[start.y][start.x] = true;
+            return dfs(start.x, start.y, 0);
         }
 
         // --- 渲染画面 ---
@@ -134,7 +191,6 @@
                     else if (type === START) cell.classList.add('start');
                     else if (type === END) cell.classList.add('end');
 
-                    // 画玩家
                     if (playerPos.x === x && playerPos.y === y) {
                         cell.innerText = '🏃';
                     } else if (type === KEY) {
@@ -155,37 +211,29 @@
             const nx = playerPos.x + dx;
             const ny = playerPos.y + dy;
 
-            // 边界检查
             if (nx < 0 || nx >= COLS || ny < 0 || ny >= ROWS) return;
             
             const targetCell = grid[ny][nx];
             
-            // 不能走墙壁和已经塌陷的格子
             if (targetCell === WALL || targetCell === COLLAPSED) return;
 
-            // 核心机制：踩过的格子会塌（起点踩了也会塌）
-            // 先把当前格子变成塌陷
+            // 踩过的格子会塌
             if (grid[playerPos.y][playerPos.x] !== END) {
                 grid[playerPos.y][playerPos.x] = COLLAPSED;
             }
 
-            // 更新玩家位置
             playerPos = { x: nx, y: ny };
 
-            // 检查是否吃到关键点
             if (targetCell === KEY) {
                 keysCollected++;
-                console.log(`收集到关键点！(${keysCollected}/${totalKeys})`);
             }
 
-            // 检查是否到达终点
             if (targetCell === END) {
                 if (keysCollected === totalKeys) {
                     alert("🎉 恭喜通关！");
                     gameOver = true;
                 } else {
                     alert(`❌ 还没收集完关键点！(还差 ${totalKeys - keysCollected} 个)`);
-                    // 到达终点但没收集完，终点也算被踩过了，直接塌陷，游戏基本宣告失败
                     grid[ny][nx] = COLLAPSED; 
                     gameOver = true;
                 }
